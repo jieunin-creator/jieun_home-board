@@ -2244,12 +2244,16 @@ body.night .pet-bubble::after{background:#26304F;border-right-color:#5C6BA0;bord
 body.night .room .pet-bubble.eat{color:#FFD98A;}
 
 /* ---------- (D) 옷장 아이템 ---------- */
-.pet-wear{position:absolute;inset:0;pointer-events:none;z-index:auto;
-  animation:petIdle 3.4s ease-in-out infinite;transform-origin:50% 85%;}
+/* v40 — 옷·악세서리 겹(.pet-wear)에 변환 애니메이션이 걸려 있으면 겹 자체가 쌓임 맥락을 만들어
+   안쪽 z-index(1~6, 몸=2)가 동물 그림(z-index:2)과 겹쳐 비교되지 못한다 → 모자·왕관·스카프가
+   몸 뒤로 숨어 버린다(산타 모자 안 씌워지던 원인). 겹은 쌓임 맥락을 만들지 않고,
+   둥실거림은 아이템 그림(svg)에만 따로 준다. */
+.pet-wear{position:absolute;inset:0;pointer-events:none;z-index:auto;}
 .pet-wear.back{z-index:auto;}
 .pet-figure.tall img{position:relative;z-index:2;}
 .pet-wear .wear-it{position:absolute;transform:translate(-50%,-50%);}
-.pet-wear .wear-it svg{display:block;width:100%;height:100%;overflow:visible;}
+.pet-wear .wear-it svg{display:block;width:100%;height:100%;overflow:visible;
+  animation:petIdle 3.4s ease-in-out infinite;transform-origin:50% 85%;}
 .pet-figure.belly .pet-wear,
 .pet-figure.eating .pet-wear{opacity:0;animation:none;}
 .pet-figure.sleeping .pet-wear{z-index:2;}
@@ -2350,10 +2354,12 @@ body.night .pbtn.kib{background:linear-gradient(180deg,#20372B,#1B2E24);color:#B
 /* ---------- (4) 9단계 성장: 크기 · 자세 ---------- */
 .pet-figure{transform:translateX(-50%) scale(var(--petscale,1));transform-origin:50% 100%;}
 .pet-figure:not(.belly):not(.eating)[data-pose="sit"] .pet-roll{transform:scaleY(.93) translateY(1.6%);transform-origin:50% 100%;}
-.pet-figure:not(.belly):not(.eating)[data-pose="crawl"] .pet-roll{transform:rotate(-9deg) scaleY(.9) translateY(1%);transform-origin:50% 100%;}
+/* v40 — 지은님 "동물들이 다 삐뚤어져 있어" → 단계별 자세의 기울임(rotate)을 모두 없앤다.
+   아기 단계(기기·아장아장·공부)의 동물도 항상 똑바로 서고, 움직임은 기울이지 않는 세로 살짝 들썩임으로만 준다. */
+.pet-figure:not(.belly):not(.eating)[data-pose="crawl"] .pet-roll{transform:scaleY(.9) translateY(1%);transform-origin:50% 100%;}
 .pet-figure:not(.belly):not(.eating)[data-pose="waddle"] .pet-roll{animation:poseWaddle 2.6s ease-in-out infinite;transform-origin:50% 100%;}
-@keyframes poseWaddle{0%,100%{transform:rotate(-4deg) translateY(0);}50%{transform:rotate(4deg) translateY(-1.5%);}}
-.pet-figure:not(.belly):not(.eating)[data-pose="study"] .pet-roll{transform:rotate(-3deg);transform-origin:50% 100%;}
+@keyframes poseWaddle{0%,100%{transform:translateY(0) scaleY(1);}50%{transform:translateY(-2%) scaleY(1.015);}}
+.pet-figure:not(.belly):not(.eating)[data-pose="study"] .pet-roll{transform:none;transform-origin:50% 100%;}
 .pet-figure[data-pose="run"] img{animation:petRun 1.45s ease-in-out infinite;}
 @keyframes petRun{0%,100%{transform:translateY(0) scale(1);}32%{transform:translateY(-9px) scale(1.02);}52%{transform:translateY(0) scale(1.03,.97);}70%{transform:translateY(-4px) scale(1);}}
 .pet-figure[data-pose="teen"] img{animation-duration:2.6s;}
@@ -2758,6 +2764,8 @@ body.night .wx-tmr .wt-k{color:#C9B08A;}
 .pet-figure.arming{transform:translateX(-50%) scale(calc(var(--petscale,1) * 1.05));}
 .pet-figure.dragging{transform:translateX(-50%) scale(calc(var(--petscale,1) * 1.07));}
 .pet-figure.arming img,.pet-figure.dragging img{animation:none;}
+/* v40 — 꾹 누르거나 끌 때는 옷·악세서리 그림의 둥실거림도 함께 멈춰 동물과 따로 놀지 않게 한다 */
+.pet-figure.arming .pet-wear .wear-it svg,.pet-figure.dragging .pet-wear .wear-it svg{animation:none;}
 .pet-figure::after{content:"";position:absolute;left:50%;bottom:-3%;width:104%;height:16%;
   transform:translateX(-50%);border-radius:50%;pointer-events:none;opacity:0;
   background:radial-gradient(ellipse at 50% 50%, rgba(255,186,96,.55), rgba(255,186,96,0) 72%);
