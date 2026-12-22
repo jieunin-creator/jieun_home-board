@@ -3443,7 +3443,7 @@ body.night::before,html.night-pre body::before{
           <ul class="study-list" id="studyHyun"></ul>
           <div class="addrow">
             <input id="addHyun" placeholder="공부 항목 추가 (예: 한자 3장)" maxlength="30">
-            <select id="addHyunScope" aria-label="평일·주말·매일·오늘만 고르기"><option value="weekday">평일</option><option value="weekend">주말</option><option value="daily">매일</option><option value="once">오늘만</option></select>
+            <select id="addHyunScope" aria-label="평일·토요일·주말·매일·오늘만 고르기"><option value="weekday">평일</option><option value="sat">토요일</option><option value="weekend">주말</option><option value="daily">매일</option><option value="once">오늘만</option></select>
             <button id="addHyunBtn"><svg class="ic" aria-hidden="true"><use href="#i-plus"></use></svg>추가</button>
           </div>
         </div>
@@ -3473,7 +3473,7 @@ body.night::before,html.night-pre body::before{
           <ul class="study-list" id="studyArin"></ul>
           <div class="addrow">
             <input id="addArin" placeholder="공부 항목 추가 (예: 받아쓰기 1장)" maxlength="30">
-            <select id="addArinScope" aria-label="평일·주말·매일·오늘만 고르기"><option value="weekday">평일</option><option value="weekend">주말</option><option value="daily">매일</option><option value="once">오늘만</option></select>
+            <select id="addArinScope" aria-label="평일·토요일·주말·매일·오늘만 고르기"><option value="weekday">평일</option><option value="sat">토요일</option><option value="weekend">주말</option><option value="daily">매일</option><option value="once">오늘만</option></select>
             <button id="addArinBtn"><svg class="ic" aria-hidden="true"><use href="#i-plus"></use></svg>추가</button>
           </div>
         </div>
@@ -3952,13 +3952,15 @@ var FIXED = [
   {id:'room',   t:'방정리',           e:'🧸'}
 ];
 var STUDY_DEF = {
-  /* v38 — 현준이 학습은 국어·수학·영어·영어책 4개만, 평일/주말 구분 없이 매일 보인다 */
-  hyun:[{t:'국어',w:'daily'},{t:'수학',w:'daily'},{t:'영어',w:'daily'},{t:'영어책',w:'daily'}],
+  /* v41 — 현준: 월~금 영어·수학·국어·원서읽기 / 토요일 독후감 또는 논술 / 일요일 없음 */
+  hyun:[{t:'영어',w:'weekday'},{t:'수학',w:'weekday'},{t:'국어',w:'weekday'},{t:'원서읽기',w:'weekday'},
+        {t:'독후감 또는 논술',w:'sat'}],
+  /* v41 — 아린: 기존 평일 항목 그대로 / 토요일 독후감 또는 논술 / 일요일 없음 */
   arin:[{t:'영어',w:'weekday'},{t:'국어',w:'weekday'},{t:'수학',w:'weekday'},
-        {t:'독후감',w:'weekend'},{t:'일기쓰기',w:'weekend'}]
+        {t:'독후감 또는 논술',w:'sat'}]
 };
 var WHO = {hyun:'현준', arin:'아린'};
-var SCOPES = {weekday:'평일', weekend:'주말', daily:'매일', once:'오늘만'};
+var SCOPES = {weekday:'평일', weekend:'주말', sat:'토요일', daily:'매일', once:'오늘만'};
 
 var SUGGEST = ['학원 가기','받아쓰기 연습','독서록 쓰기','줄넘기 100개','피아노 연습','내일 가방 싸기'];
 var DOW = ['일','월','화','수','목','금','토'];
@@ -4059,7 +4061,7 @@ function migrateStudyState(){
       S.study[w].forEach(function(it){
         if(!it.id) it.id=uid();
         /* v31 — '오늘만'(once)은 d(날짜)에만 나오는 항목이라 그대로 살려 둔다 */
-        if(it.w!=='weekday' && it.w!=='weekend' && it.w!=='daily' && it.w!=='once') it.w='daily';
+        if(it.w!=='weekday' && it.w!=='weekend' && it.w!=='sat' && it.w!=='daily' && it.w!=='once') it.w='daily';
       });
     });
   }
@@ -4097,6 +4099,80 @@ function resetHyunStudyOnce(){
   save();
 }
 resetHyunStudyOnce();
+
+/* v41 — 공부 요일 규칙을 한 번만 새로 맞춘다.
+   · 현준: 월~금 영어·수학·국어·원서읽기(평일) / 토요일 독후감 또는 논술(토요일) / 일요일 없음
+   · 아린: 기존 평일(월~금) 항목은 그대로 / 토요일 독후감 또는 논술(토요일) / 일요일 없음
+   · 같은 이름의 항목이 이미 있으면 그 id를 이어 써서 오늘 체크·별이 그대로 남는다.
+     (현준이의 옛 '영어책'은 '원서읽기'로 이름만 바꿔 같은 id를 쓴다)
+   · 오늘 이미 받은 별이 이 정리 때문에 줄지 않도록, 오늘 목록에서 빠지는 옛 체크의 별은 그대로 둔다.
+   · 별·동물 성장·별을 모아요 스티커·지난 날짜의 기록은 건드리지 않는다. */
+function applyStudyV41Once(){
+  if(S.studyV41Applied) return;
+  S.studyV41Applied = true;
+  if(!S.study || typeof S.study!=='object') S.study={hyun:[],arin:[]};
+  if(!Array.isArray(S.study.hyun)) S.study.hyun=[];
+  if(!Array.isArray(S.study.arin)) S.study.arin=[];
+  var todayK=dateKey();
+  /* 1) 바꾸기 전 오늘의 공부 항목(옛 규칙) */
+  var oldActive={};
+  ['hyun','arin'].forEach(function(w){
+    var m={}; studyItemsOn(w, todayK).forEach(function(it){ m['s:'+it.id]=1; });
+    oldActive[w]=m;
+  });
+  var oldH=S.study.hyun.slice(), oldA=S.study.arin.slice();
+  function byTitle(list, t){
+    for(var i=0;i<list.length;i++){ if(list[i] && list[i].t===t) return list[i]; }
+    return null;
+  }
+  /* 2) 현준 — 평일 4개(영어·수학·국어·원서읽기) + 토요일 1개(독후감 또는 논술) */
+  var newH=[];
+  ['영어','수학','국어'].forEach(function(t){
+    var m=byTitle(oldH,t); newH.push({id:(m&&m.id)?m.id:uid(), t:t, w:'weekday'});
+  });
+  var won=byTitle(oldH,'원서읽기') || byTitle(oldH,'영어책');
+  newH.push({id:(won&&won.id)?won.id:uid(), t:'원서읽기', w:'weekday'});
+  var satH=byTitle(oldH,'독후감 또는 논술') || byTitle(oldH,'독후감');
+  newH.push({id:(satH&&satH.id)?satH.id:uid(), t:'독후감 또는 논술', w:'sat'});
+  /* 3) 아린 — 기존 평일 항목은 그대로(매일이던 것은 평일로) + 토요일 1개 */
+  var newA=[], seenA={};
+  oldA.forEach(function(it){
+    if(!it || typeof it.t!=='string') return;
+    if(it.w==='weekday' || it.w==='daily'){
+      if(seenA[it.t]) return; seenA[it.t]=1;
+      newA.push({id:it.id||uid(), t:it.t, w:'weekday'});
+    }
+  });
+  if(!newA.length){
+    ['영어','국어','수학'].forEach(function(t){ newA.push({id:uid(), t:t, w:'weekday'}); });
+  }
+  var satA=byTitle(oldA,'독후감 또는 논술') || byTitle(oldA,'독후감');
+  newA.push({id:(satA&&satA.id)?satA.id:uid(), t:'독후감 또는 논술', w:'sat'});
+  S.study.hyun=newH; S.study.arin=newA;
+  /* 4) 날짜별 숨김·이름 바꾸기 기록은 새 항목 id와 맞지 않으니 비운다 (v38 현준이 정리와 같은 방식) */
+  ['studyDayHide','studyDayRename'].forEach(function(nm){
+    var obj=S[nm];
+    if(!obj || typeof obj!=='object') return;
+    Object.keys(obj).forEach(function(k){
+      var t=obj[k];
+      if(t && typeof t==='object'){ t.hyun={}; t.arin={}; }
+    });
+  });
+  if(S.extraStudy && typeof S.extraStudy==='object') S.extraStudy.hyun=[];
+  /* 5) 오늘 이미 받은 별 보호 — 오늘 목록에서 빠지는 옛 체크 키는 별을 깎지 않고 원장에서만 뺀다 */
+  var sk=(S.pet && S.pet.starKeys && S.pet.starKeys[todayK]) ? S.pet.starKeys[todayK] : null;
+  if(sk){
+    ['hyun','arin'].forEach(function(w){
+      var m={}; studyItemsOn(w, todayK).forEach(function(it){ m['s:'+it.id]=1; });
+      var rec=sk[w]; if(!rec || typeof rec!=='object') return;
+      Object.keys(rec).forEach(function(key){
+        if(oldActive[w][key] && !m[key]) delete rec[key];   /* 별은 그대로, 원장 키만 정리 */
+      });
+    });
+  }
+  save();
+}
+applyStudyV41Once();
 
 /* ================= 유틸 ================= */
 function $(id){ return document.getElementById(id); }
@@ -4369,7 +4445,13 @@ var editingStudy = {hyun:null, arin:null};   /* v25 — {id, k} 그 날짜의 �
 var studySel = {hyun:null, arin:null};       /* v25 — 보고 있는 날짜(dateKey) */
 function scopeToday(){ var d=new Date().getDay(); return (d===0||d===6)?'weekend':'weekday'; }
 function studyModeOf(who){ if(!studyMode[who]) studyMode[who]=scopeToday(); return studyMode[who]; }
-function studyListFor(who, mode){ return (S.study[who]||[]).filter(function(it){ return it.w==='daily' || it.w===mode; }); }
+function studyListFor(who, mode){
+  return (S.study[who]||[]).filter(function(it){
+    if(it.w==='daily') return true;
+    if(mode==='weekend') return it.w==='weekend' || it.w==='sat';   /* v41 — 주말 = 토·일 + 토요일 항목 */
+    return it.w===mode;
+  });
+}
 function studyKeyOf(it){ return 's:'+it.id; }
 function isStudyDone(who,it){ return isDone(who, studyKeyOf(it)); }
 function isStudyDoneOn(who,k,it){
@@ -4396,13 +4478,20 @@ function studyTitleOn(who,k,it){
   var m=studyDayMap('studyDayRename',k,who,false);
   return (m && typeof m[it.id]==='string' && m[it.id]) ? m[it.id] : it.t;
 }
-/* 그 날짜에 해야 하는 공부 = 지금 살아있는 항목 정의(평일/주말/매일/오늘만) − 그 날 지운 항목 */
+/* v41 — 그 날짜에 보이는 항목인가: 평일(월~금) · 토요일(sat) · 주말(토·일, weekend) · 매일 · 오늘만 */
+function studyShownOn(it, d, dk){
+  if(it.w==='once') return it.d===dk;          /* v31 — '오늘만': 그 날짜 하루에만 */
+  if(it.w==='daily') return true;
+  var wd=d.getDay();
+  if(it.w==='weekday') return wd>=1 && wd<=5;
+  if(it.w==='sat') return wd===6;
+  if(it.w==='weekend') return wd===0 || wd===6;
+  return false;
+}
+/* 그 날짜에 해야 하는 공부 = 지금 살아있는 항목 정의(평일/토요일/주말/매일/오늘만) − 그 날 지운 항목 */
 function studyBaseItemsOn(who,d){
-  var mode=repModeOf(d), dk=dateKey(d);
-  return (S.study[who]||[]).filter(function(it){
-    if(it.w==='once') return it.d===dk;   /* v31 — '오늘만': 그 날짜 하루에만 */
-    return it.w==='daily' || it.w===mode;
-  });
+  var dk=dateKey(d);
+  return (S.study[who]||[]).filter(function(it){ return studyShownOn(it, d, dk); });
 }
 function studyItemsOn(who,dOrKey){
   var isKey=(typeof dOrKey==='string');
@@ -4488,6 +4577,8 @@ function renderStudy(who){
       rb.textContent='↺ 이 날 숨긴 항목 다시 보이기';
       rb.addEventListener('click', function(){ restoreStudyDay(who,k); });
       em.appendChild(rb);
+    }else if(d.getDay()===0){
+      em.innerHTML='<b>일요일은 공부가 없어요</b><span>푹 쉬어요! 아래에서 추가할 수도 있어요</span>';
     }else{
       em.innerHTML='<b>'+SCOPES[mode]+' 공부 항목이 없어요</b><span>아래에서 바로 추가할 수 있어요</span>';
     }
@@ -4612,7 +4703,8 @@ function renderScopeBar(who){
 }
 function syncAddScope(who){
   var sel=$('add'+(who==='hyun'?'Hyun':'Arin')+'Scope');
-  if(sel) sel.value=studyModeOf(who);
+  /* v41 — 주말 화면에서 추가하면 기본은 토요일 항목(일요일은 비워 둠) */
+  if(sel) sel.value=(studyModeOf(who)==='weekend') ? 'sat' : studyModeOf(who);
 }
 function updateStudyProgress(who, items, k){
   k=k||studySelOf(who);
@@ -5710,6 +5802,7 @@ function trApplyState(n){
   normalizeState();
   migrateStudyState();
   resetHyunStudyOnce();  /* v38 — 옮겨 온 옛 기록에도 현준이 학습 4개 정리를 한 번 적용 */
+  applyStudyV41Once();   /* v41 — 옮겨 온 옛 기록에도 새 요일 규칙을 한 번 적용 */
   migrateCapeOnce();     /* v31 — 옮겨 온 기록에도 스카프→망토 정리를 한 번 적용 */
   save();
   renderEverything();
@@ -6021,6 +6114,10 @@ var WEAR = [
   /* v34 — 겨울 옷장: 겨울 귀마개(ears) · 산타 모자(hat). 모자가 위에 그려지도록 귀마개를 먼저 둔다 */
   {id:'muff', n:'겨울 귀마개', slot:'ears', s:'포근포근', art:W('<g transform="scale(0.62500 1.00000)"><path d="M30 74 C30 26 130 26 130 74" fill="none" stroke="#D8402F" stroke-width="13.5" stroke-linecap="round"/><path d="M30 74 C30 26 130 26 130 74" fill="none" stroke="#FF9C8A" stroke-width="4.8" stroke-linecap="round" opacity=".45"/><circle cx="28" cy="76" r="18.5" fill="#FFFDF7" stroke="#E7D9C6" stroke-width="1.5"/><circle cx="28" cy="76" r="13.6" fill="#F9C8D7" stroke="#E9A7BA" stroke-width="1.1"/><circle cx="23.2" cy="70.2" r="3.8" fill="#FFE7EF" opacity=".95"/><circle cx="18.6" cy="82.4" r="3" fill="#FFFDF7"/><circle cx="37.4" cy="82.4" r="3" fill="#FFFDF7"/><circle cx="28" cy="93.4" r="3" fill="#FFFDF7"/><circle cx="132" cy="76" r="18.5" fill="#FFFDF7" stroke="#E7D9C6" stroke-width="1.5"/><circle cx="132" cy="76" r="13.6" fill="#F9C8D7" stroke="#E9A7BA" stroke-width="1.1"/><circle cx="127.2" cy="70.2" r="3.8" fill="#FFE7EF" opacity=".95"/><circle cx="122.6" cy="82.4" r="3" fill="#FFFDF7"/><circle cx="141.4" cy="82.4" r="3" fill="#FFFDF7"/><circle cx="132" cy="93.4" r="3" fill="#FFFDF7"/><path d="M80 22 l1.5 3.8 3.8 1.5 -3.8 1.5 -1.5 3.8 -1.5 -3.8 -3.8 -1.5 3.8 -1.5 z" fill="#FFEFB4"/><path d="M44 38 l1.1 2.8 2.8 1.1 -2.8 1.1 -1.1 2.8 -1.1 -2.8 -2.8 -1.1 2.8 -1.1 z" fill="#FFEFB4" opacity=".85"/></g>')},
   {id:'santa', n:'산타 모자', slot:'hat', s:'메리 크리스마스', art:W('<g transform="scale(0.57143 0.83333)"><g transform="rotate(-4 88 96)"><path d="M22 106 C22 50 44 10 72 10 C96 10 116 26 122 54 C124 62 124 106 124 106 Z" fill="#E0453A" stroke="#B4251C" stroke-width="2.6" stroke-linejoin="round"/><path d="M112 46 C132 40 150 50 156 64 C160 76 152 84 143 79 C133 74 122 62 106 56 Z" fill="#E0453A" stroke="#B4251C" stroke-width="2.4" stroke-linejoin="round"/><path d="M34 96 C36 56 56 22 76 20" fill="none" stroke="#FF9C8C" stroke-width="6" stroke-linecap="round" opacity=".36"/><path d="M96 24 C110 32 118 42 121 54" fill="none" stroke="#FF9C8C" stroke-width="3.6" stroke-linecap="round" opacity=".24"/><path d="M12 92 Q12 86 20 86 H136 Q146 86 146 95 Q146 111 133 111 H25 Q12 111 12 96 Z" fill="#FFFDF7" stroke="#E7D9C6" stroke-width="1.6" stroke-linejoin="round"/><path d="M24 95 Q80 89 134 95" fill="none" stroke="#F3E8D6" stroke-width="1.8" stroke-linecap="round"/><path d="M30 103 Q80 98 128 103" fill="none" stroke="#F7EEE0" stroke-width="1.4" stroke-linecap="round" opacity=".9"/><circle cx="160" cy="74" r="14" fill="#FFFDF7" stroke="#E7D9C6" stroke-width="1.7"/><circle cx="155" cy="68.6" r="4.6" fill="#FFFFFF"/><path d="M26 90 C19 84 21 74 30 74 C35 78 35 85 26 90 Z" fill="#4E9E5C" stroke="#2F7338" stroke-width="1.2" stroke-linejoin="round"/><path d="M39 88 C41 79 50 77 54 82 C52 88 45 92 39 88 Z" fill="#57AE66" stroke="#2F7338" stroke-width="1.2" stroke-linejoin="round"/><circle cx="33" cy="87" r="3.6" fill="#E0453A" stroke="#B4251C" stroke-width="1.1"/><circle cx="42" cy="85" r="3.2" fill="#E0453A" stroke="#B4251C" stroke-width="1.1"/><circle cx="37.5" cy="79.5" r="2.8" fill="#EF5A4C" stroke="#B4251C" stroke-width="1.1"/><path d="M86 40 l1.5 3.8 3.8 1.5 -3.8 1.5 -1.5 3.8 -1.5 -3.8 -3.8 -1.5 3.8 -1.5 z" fill="#FFEFB4" opacity=".92"/></g></g>')},
+  {id:'muffler', n:'목도리', slot:'neck', s:'포근한 니트',
+   /* v42 — 무지개 니트 목도리: 빨강·주황·노랑·초록·하늘·남색·보라 세로 줄무늬 목 둘레 + 가로 줄무늬 끝 + 알록달록 술. 빨간 스카프와 같은 목 자리 */
+   shopArt:W('<defs><clipPath id="mfLoop-s"><path d="M6 26 C6 16 17 10 29 11.5 C37 12.5 44 17 50 17 C56 17 63 12.5 71 11.5 C83 10 94 16 94 26 C94 41 74 54 50 54 C26 54 6 41 6 26 Z"/></clipPath><clipPath id="mfTail-s"><path d="M23 42 L43 42 L42 84 Q41.8 93 35 93 L29 93 Q22.2 93 22 84 Z"/></clipPath></defs><g><path d="M23 42 L43 42 L42 84 Q41.8 93 35 93 L29 93 Q22.2 93 22 84 Z" fill="#FF4B57"/><g clip-path="url(#mfTail-s)"><rect x="18" y="44.0" width="30" height="7.0" fill="#FF4B57"/><rect x="18" y="51.0" width="30" height="7.0" fill="#FF9A2E"/><rect x="18" y="58.0" width="30" height="7.0" fill="#FFD93B"/><rect x="18" y="65.0" width="30" height="7.0" fill="#46C96E"/><rect x="18" y="72.0" width="30" height="7.0" fill="#36B0F2"/><rect x="18" y="79.0" width="30" height="7.0" fill="#5B63F0"/><rect x="18" y="86.0" width="30" height="10.0" fill="#A957E8"/><path d="M27.6 42 L27.0 93 M32.9 42 L32.8 93 M38.3 42 L38.3 93" fill="none" stroke="#2E1630" stroke-width="1.5" opacity=".22"/><path d="M25.1 47 L24.7 86" fill="none" stroke="#FFFFFF" stroke-width="1.7" opacity=".34" stroke-linecap="round"/></g><path d="M23 42 L43 42 L42 84 Q41.8 93 35 93 L29 93 Q22.2 93 22 84 Z" fill="none" stroke="#5E3A55" stroke-width="2.8" stroke-linejoin="round"/><path d="M25.4 93 L23.9 97.8" stroke="#FF4B57" stroke-width="2.2" stroke-linecap="round" fill="none"/><path d="M29.7 93 L28.9 98.4" stroke="#FF9A2E" stroke-width="2.2" stroke-linecap="round" fill="none"/><path d="M34.0 93 L34.2 98.7" stroke="#FFD93B" stroke-width="2.2" stroke-linecap="round" fill="none"/><path d="M38.3 93 L39.5 98.4" stroke="#46C96E" stroke-width="2.2" stroke-linecap="round" fill="none"/><path d="M41.5 93 L43.4 97.8" stroke="#36B0F2" stroke-width="2.2" stroke-linecap="round" fill="none"/><path d="M6 26 C6 16 17 10 29 11.5 C37 12.5 44 17 50 17 C56 17 63 12.5 71 11.5 C83 10 94 16 94 26 C94 41 74 54 50 54 C26 54 6 41 6 26 Z" fill="#FF4B57"/><g clip-path="url(#mfLoop-s)"><rect x="0.00" y="0" width="18.57" height="70" fill="#FF4B57"/><rect x="18.57" y="0" width="12.57" height="70" fill="#FF9A2E"/><rect x="31.14" y="0" width="12.57" height="70" fill="#FFD93B"/><rect x="43.71" y="0" width="12.58" height="70" fill="#46C96E"/><rect x="56.29" y="0" width="12.57" height="70" fill="#36B0F2"/><rect x="68.86" y="0" width="12.57" height="70" fill="#5B63F0"/><rect x="81.43" y="0" width="18.57" height="70" fill="#A957E8"/><path d="M9 34 C20 49 80 49 91 34" fill="none" stroke="#3D1D3A" stroke-width="5.5" opacity=".14"/><path d="M11.0 6 V60 M18.8 6 V60 M26.6 6 V60 M34.4 6 V60 M42.2 6 V60 M50.0 6 V60 M57.8 6 V60 M65.6 6 V60 M73.4 6 V60 M81.2 6 V60 M89.0 6 V60" fill="none" stroke="#2E1630" stroke-width="1.3" opacity=".2"/><path d="M12 22 C17 14 25 12 34 12.6 M88 22 C83 14 75 12 66 12.6" fill="none" stroke="#FFFFFF" stroke-width="2.6" stroke-linecap="round" opacity=".52"/><path d="M8 29 C24 39 76 39 92 29" fill="none" stroke="#3D1D3A" stroke-width="1.5" opacity=".2"/></g><path d="M6 26 C6 16 17 10 29 11.5 C37 12.5 44 17 50 17 C56 17 63 12.5 71 11.5 C83 10 94 16 94 26 C94 41 74 54 50 54 C26 54 6 41 6 26 Z" fill="none" stroke="#5E3A55" stroke-width="3" stroke-linejoin="round"/><path d="M86 6 l1.2 3 3 1.2 -3 1.2 -1.2 3 -1.2 -3 -3 -1.2 3 -1.2z" fill="#FFF3B0" opacity=".95"/></g>'),
+   art:W('<defs><clipPath id="mfLoop-a"><path d="M6 26 C6 16 17 10 29 11.5 C37 12.5 44 17 50 17 C56 17 63 12.5 71 11.5 C83 10 94 16 94 26 C94 41 74 54 50 54 C26 54 6 41 6 26 Z"/></clipPath><clipPath id="mfTail-a"><path d="M23 42 L43 42 L42 84 Q41.8 93 35 93 L29 93 Q22.2 93 22 84 Z"/></clipPath></defs><g><path d="M23 42 L43 42 L42 84 Q41.8 93 35 93 L29 93 Q22.2 93 22 84 Z" fill="#FF4B57"/><g clip-path="url(#mfTail-a)"><rect x="18" y="44.0" width="30" height="7.0" fill="#FF4B57"/><rect x="18" y="51.0" width="30" height="7.0" fill="#FF9A2E"/><rect x="18" y="58.0" width="30" height="7.0" fill="#FFD93B"/><rect x="18" y="65.0" width="30" height="7.0" fill="#46C96E"/><rect x="18" y="72.0" width="30" height="7.0" fill="#36B0F2"/><rect x="18" y="79.0" width="30" height="7.0" fill="#5B63F0"/><rect x="18" y="86.0" width="30" height="10.0" fill="#A957E8"/><path d="M27.6 42 L27.0 93 M32.9 42 L32.8 93 M38.3 42 L38.3 93" fill="none" stroke="#2E1630" stroke-width="1.5" opacity=".22"/><path d="M25.1 47 L24.7 86" fill="none" stroke="#FFFFFF" stroke-width="1.7" opacity=".34" stroke-linecap="round"/></g><path d="M23 42 L43 42 L42 84 Q41.8 93 35 93 L29 93 Q22.2 93 22 84 Z" fill="none" stroke="#5E3A55" stroke-width="2.8" stroke-linejoin="round"/><path d="M25.4 93 L23.9 97.8" stroke="#FF4B57" stroke-width="2.2" stroke-linecap="round" fill="none"/><path d="M29.7 93 L28.9 98.4" stroke="#FF9A2E" stroke-width="2.2" stroke-linecap="round" fill="none"/><path d="M34.0 93 L34.2 98.7" stroke="#FFD93B" stroke-width="2.2" stroke-linecap="round" fill="none"/><path d="M38.3 93 L39.5 98.4" stroke="#46C96E" stroke-width="2.2" stroke-linecap="round" fill="none"/><path d="M41.5 93 L43.4 97.8" stroke="#36B0F2" stroke-width="2.2" stroke-linecap="round" fill="none"/><path d="M6 26 C6 16 17 10 29 11.5 C37 12.5 44 17 50 17 C56 17 63 12.5 71 11.5 C83 10 94 16 94 26 C94 41 74 54 50 54 C26 54 6 41 6 26 Z" fill="#FF4B57"/><g clip-path="url(#mfLoop-a)"><rect x="0.00" y="0" width="18.57" height="70" fill="#FF4B57"/><rect x="18.57" y="0" width="12.57" height="70" fill="#FF9A2E"/><rect x="31.14" y="0" width="12.57" height="70" fill="#FFD93B"/><rect x="43.71" y="0" width="12.58" height="70" fill="#46C96E"/><rect x="56.29" y="0" width="12.57" height="70" fill="#36B0F2"/><rect x="68.86" y="0" width="12.57" height="70" fill="#5B63F0"/><rect x="81.43" y="0" width="18.57" height="70" fill="#A957E8"/><path d="M9 34 C20 49 80 49 91 34" fill="none" stroke="#3D1D3A" stroke-width="5.5" opacity=".14"/><path d="M11.0 6 V60 M18.8 6 V60 M26.6 6 V60 M34.4 6 V60 M42.2 6 V60 M50.0 6 V60 M57.8 6 V60 M65.6 6 V60 M73.4 6 V60 M81.2 6 V60 M89.0 6 V60" fill="none" stroke="#2E1630" stroke-width="1.3" opacity=".2"/><path d="M12 22 C17 14 25 12 34 12.6 M88 22 C83 14 75 12 66 12.6" fill="none" stroke="#FFFFFF" stroke-width="2.6" stroke-linecap="round" opacity=".52"/><path d="M8 29 C24 39 76 39 92 29" fill="none" stroke="#3D1D3A" stroke-width="1.5" opacity=".2"/></g><path d="M6 26 C6 16 17 10 29 11.5 C37 12.5 44 17 50 17 C56 17 63 12.5 71 11.5 C83 10 94 16 94 26 C94 41 74 54 50 54 C26 54 6 41 6 26 Z" fill="none" stroke="#5E3A55" stroke-width="3" stroke-linejoin="round"/><path d="M86 6 l1.2 3 3 1.2 -3 1.2 -1.2 3 -1.2 -3 -3 -1.2 3 -1.2z" fill="#FFF3B0" opacity=".95"/></g>')},
   {id:'sunnies', n:'선글라스', slot:'eyes', s:'멋쟁이 얼굴',
    artBy:{
      hyun:W('<path d="M3 44 L-1 40" stroke="#151A2C" stroke-width="4" stroke-linecap="round"/><path d="M97 44 L101 40" stroke="#151A2C" stroke-width="4" stroke-linecap="round"/><ellipse cx="22" cy="50" rx="17" ry="15" fill="#262C42" stroke="#12172A" stroke-width="3"/><ellipse cx="78" cy="50" rx="17" ry="15" fill="#262C42" stroke="#12172A" stroke-width="3"/><path d="M39 46 q11 -7 22 0" fill="none" stroke="#12172A" stroke-width="3.4"/><path d="M10 42 q6 -7 13 -3" fill="none" stroke="rgba(255,255,255,.72)" stroke-width="3" stroke-linecap="round"/><path d="M66 42 q6 -7 13 -3" fill="none" stroke="rgba(255,255,255,.72)" stroke-width="3" stroke-linecap="round"/><ellipse cx="22" cy="50" rx="15" ry="13" fill="none" stroke="rgba(150,190,255,.30)" stroke-width="1.6"/><ellipse cx="78" cy="50" rx="15" ry="13" fill="none" stroke="rgba(150,190,255,.30)" stroke-width="1.6"/>'),
@@ -6053,7 +6150,9 @@ var WEAR_GEO = {
   capeFront:{hyun:{x:50, y:53.5,w:58,h:18}, arin:{x:50, y:63,  w:56,h:13}},
   /* v34 — 산타 모자·겨울 귀마개 */
   santa:   {hyun:{x:48,y:2,w:75,h:31}, arin:{x:50,y:27,w:68,h:30}},
-  muff:    {hyun:{x:50,y:24,w:82,h:35}, arin:{x:50,y:37,w:88,h:31}}
+  muff:    {hyun:{x:50,y:24,w:82,h:35}, arin:{x:50,y:37,w:88,h:31}},
+  /* v41 — 목도리: 목 둘레를 감싸고 한쪽 끝이 가슴 앞으로 내려온다 */
+  muffler: {hyun:{x:50,y:55,w:52,h:19}, arin:{x:50,y:68,w:48,h:14}}
 };
 /* v34 — 머리 위에 쓰는 아이템(모자·왕관·리본·꽃핀)은 서로 겹치지 않게 하나만 착용된다 */
 var HEADTOP = {head:1, hat:1};
@@ -6568,7 +6667,9 @@ function renderLearn(who){
   if(!items.length){
     var em=document.createElement('li');
     em.className='lempty';
-    em.innerHTML='<b>오늘 '+SCOPES[scopeToday()]+' 학습이 없어요</b><span>공부 탭에서 추가해 보세요</span>';
+    em.innerHTML=(new Date().getDay()===0)
+      ? '<b>오늘 일요일은 학습이 없어요</b><span>푹 쉬어요! 공부 탭에서 추가할 수도 있어요</span>'
+      : '<b>오늘 '+SCOPES[scopeToday()]+' 학습이 없어요</b><span>공부 탭에서 추가해 보세요</span>';
     ul.appendChild(em);
   }else{
     items.forEach(function(it){
@@ -6593,7 +6694,10 @@ function renderLearn(who){
   if(bar) bar.style.width=(items.length?Math.round(n/items.length*100):0)+'%';
   var cnt=$('learnCnt'+(who==='hyun'?'Hyun':'Arin')); if(cnt) cnt.textContent=n+'/'+items.length;
   var sub=$('learnSub'+(who==='hyun'?'Hyun':'Arin'));
-  if(sub) sub.textContent='오늘 '+DOW[new Date().getDay()]+'요일 · '+SCOPES[scopeToday()]+' '+items.length+'개';
+  if(sub){
+    var tdow=new Date().getDay();
+    sub.textContent='오늘 '+DOW[tdow]+'요일 · '+((tdow===0 && !items.length) ? '공부 없음' : (SCOPES[scopeToday()]+' '+items.length+'개'));
+  }
 }
 function learnToggle(who,it){
   var key=studyKeyOf(it), val=!isStudyDone(who,it);
